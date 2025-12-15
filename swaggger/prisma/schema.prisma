@@ -1,0 +1,252 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================
+// USER - Pengguna aplikasi (customer & admin)
+// =============================================
+model User {
+  id            Int        @id @default(autoincrement())
+  name          String     @db.VarChar(100)
+  email         String     @unique @db.VarChar(100)
+  password      String?    @db.VarChar(255)
+  role          String     @default("customer") // customer, admin
+  phone         String?    @db.VarChar(20)
+  avatar        String?    @db.VarChar(255)
+  
+  // OTP untuk reset password
+  otp           String?    @db.VarChar(10)
+  otpExpires    DateTime?
+  
+  // Status login
+  isLoggedIn    Boolean    @default(false)
+  lastLoginAt   DateTime?
+  lastLogoutAt  DateTime?
+  
+  // Timestamps
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  cart          Cart?
+  orders        Order[]
+
+  @@map("user")
+}
+
+// =============================================
+// CATEGORY - Kategori produk
+// =============================================
+model Category {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique @db.VarChar(50)
+  slug        String    @unique @db.VarChar(50)
+  icon        String?   @db.VarChar(50)
+  description String?   @db.Text
+  image       String?   @db.VarChar(255)
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  products    Product[]
+
+  @@map("category")
+}
+
+// =============================================
+// PRODUCT - Produk menu cafe
+// =============================================
+model Product {
+  id          Int        @id @default(autoincrement())
+  name        String     @db.VarChar(100)
+  slug        String?    @unique @db.VarChar(100)
+  description String?    @db.Text
+  price       Decimal    @db.Decimal(10, 2)
+  image       String?    @db.VarChar(255)
+  
+  // Category relation
+  categoryId  Int?
+  category    Category?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  
+  // Legacy category field (untuk backward compatibility)
+  categorySlug String?   @db.VarChar(50) @map("category")
+  
+  // Product options
+  sizes       String?    @db.VarChar(50) // "S,M,L"
+  addOns      String?    @db.Text // JSON: [{"name": "Caramel", "price": 5000}]
+  
+  // Status
+  isAvailable Boolean    @default(true)
+  isFeatured  Boolean    @default(false)
+  stock       Int?       @default(0)
+  
+  // Timestamps
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  @@index([categoryId])
+  @@map("product")
+}
+
+// =============================================
+// CAFE TABLE - Meja di cafe
+// =============================================
+model CafeTable {
+  id          Int      @id @default(autoincrement())
+  tableNumber String   @unique @db.VarChar(10)
+  qrCode      String   @unique @db.VarChar(100)
+  capacity    Int      @default(4)
+  location    String?  @db.VarChar(50) // indoor, outdoor, vip
+  isOccupied  Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  orders      Order[]
+
+  @@map("cafe_table")
+}
+
+// =============================================
+// CART - Keranjang belanja
+// =============================================
+model Cart {
+  id        Int        @id @default(autoincrement())
+  
+  userId    Int        @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  // Relations
+  items     CartItem[]
+
+  @@map("cart")
+}
+
+// =============================================
+// CART ITEM - Item dalam keranjang
+// =============================================
+model CartItem {
+  id        Int      @id @default(autoincrement())
+  
+  cartId    Int
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  qty       Int      @default(1)
+  size      String?  @db.VarChar(10)
+  addOns    String?  @db.Text // JSON string
+  notes     String?  @db.Text
+  
+  createdAt DateTime @default(now())
+
+  @@index([cartId])
+  @@index([productId])
+  @@map("cart_item")
+}
+
+// =============================================
+// ORDER - Pesanan
+// =============================================
+model Order {
+  id          Int         @id @default(autoincrement())
+  orderNumber String      @unique @db.VarChar(20)
+  
+  // Customer
+  userId      Int
+  user        User        @relation(fields: [userId], references: [id])
+
+  // Table (optional, for dine-in)
+  tableId     Int?
+  table       CafeTable?  @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  // Order details
+  orderType   String      @db.VarChar(20) // dine_in, take_away
+  status      String      @default("pending") @db.VarChar(20)
+  
+  // Payment
+  paymentMethod String?   @db.VarChar(30)
+  paymentStatus String    @default("unpaid") @db.VarChar(20)
+  
+  // Amounts
+  subtotal    Decimal     @db.Decimal(10, 2)
+  tax         Decimal     @db.Decimal(10, 2)
+  discount    Decimal     @default(0) @db.Decimal(10, 2)
+  total       Decimal     @db.Decimal(10, 2)
+  
+  notes       String?     @db.Text
+  
+  // Timestamps
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  completedAt DateTime?
+
+  // Relations
+  items       OrderItem[]
+
+  @@index([userId])
+  @@index([tableId])
+  @@index([status])
+  @@map("order")
+}
+
+// =============================================
+// ORDER ITEM - Item dalam pesanan
+// =============================================
+model OrderItem {
+  id        Int      @id @default(autoincrement())
+  
+  orderId   Int
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id])
+
+  productName String  @db.VarChar(100) // Snapshot nama produk
+  qty       Int
+  size      String?  @db.VarChar(10)
+  addOns    String?  @db.Text
+  
+  price     Decimal  @db.Decimal(10, 2)
+  total     Decimal  @db.Decimal(10, 2)
+  notes     String?  @db.Text
+  
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_item")
+}
+
+// =============================================
+// SETTINGS - Pengaturan aplikasi
+// =============================================
+model Setting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique @db.VarChar(50)
+  value     String   @db.Text
+  type      String   @default("string") @db.VarChar(20)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("setting")
+}
